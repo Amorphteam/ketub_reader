@@ -18,6 +18,17 @@ class SearchCubit extends Cubit<SearchState> {
   List<String> _allBookPaths = [];
   Map<String, bool> _selectedBooks = {};
 
+  /// Category parents may use sentinels like `ignore.epub` / `ignore2.epub`
+  /// for checkbox keys; those must not be loaded or searched.
+  static final RegExp ignoredEpubPattern =
+      RegExp(r'(^|/)ignore\d*\.epub$', caseSensitive: false);
+
+  static bool isIgnoredEpubPath(String path) =>
+      ignoredEpubPattern.hasMatch(path);
+
+  static bool isSearchableEpubPath(String path) =>
+      path.isNotEmpty && !isIgnoredEpubPath(path);
+
   Future<void> fetchBooksList() async {
     final List<Book> books = await _persistence.bookDataSource.getBooks();
 
@@ -33,15 +44,19 @@ class SearchCubit extends Cubit<SearchState> {
       }
     }
 
-    _allBookPaths = allPaths.toList();
-    _selectedBooks = {for (var path in _allBookPaths) path: true};
+    // Keep ignore* in selectedBooks for parent checkboxes; exclude from search.
+    _selectedBooks = {for (var path in allPaths) path: true};
+    _allBookPaths = allPaths.where(isSearchableEpubPath).toList();
 
     emit(SearchLoadedList(books));
     // Note: Preloading is handled by preloadSelectedBooks() called from UI
   }
 
   void updateSelectedBooks(Map<String, bool> selectedBooks) {
-    _selectedBooks = selectedBooks;
+    _selectedBooks = {
+      for (final entry in selectedBooks.entries)
+        if (entry.key.isNotEmpty) entry.key: entry.value,
+    };
   }
 
   /// Pre-load selected books in the background
@@ -92,4 +107,3 @@ class SearchCubit extends Cubit<SearchState> {
     }
   }
 }
-

@@ -24,14 +24,53 @@ class _BookSelectionSheetWidgetState extends State<BookSelectionSheetWidget> {
   @override
   void initState() {
     super.initState();
-    selectedBooks = Map.from(widget.initialSelectedBooks);
+    // Drop empty keys — category parents use "" and must not share one map entry.
+    selectedBooks = {
+      for (final entry in widget.initialSelectedBooks.entries)
+        if (entry.key.isNotEmpty) entry.key: entry.value,
+    };
+  }
+
+  bool _isParentChecked(Book book) {
+    if (book.epub.isNotEmpty) {
+      return selectedBooks[book.epub] ?? false;
+    }
+    // Category-only parent (empty epub): checked iff every real child is selected.
+    final children = (book.series ?? [])
+        .map((s) => s.epub)
+        .where((epub) => epub.isNotEmpty);
+    if (children.isEmpty) return false;
+    return children.every((epub) => selectedBooks[epub] == true);
+  }
+
+  void _setParentChecked(Book book, bool value) {
+    if (book.epub.isNotEmpty) {
+      selectedBooks[book.epub] = value;
+    }
+    for (final series in book.series ?? []) {
+      if (series.epub.isNotEmpty) {
+        selectedBooks[series.epub] = value;
+      }
+    }
+  }
+
+  void _onChildChanged(Book book, Series series, bool value) {
+    if (series.epub.isNotEmpty) {
+      selectedBooks[series.epub] = value;
+    }
+    if (book.epub.isNotEmpty) {
+      final allSelected = book.series!
+          .where((s) => s.epub.isNotEmpty)
+          .every((s) => selectedBooks[s.epub] == true);
+      selectedBooks[book.epub] = allSelected;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    
+
     return Container(
       decoration: const BoxDecoration(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -49,7 +88,8 @@ class _BookSelectionSheetWidgetState extends State<BookSelectionSheetWidget> {
               TextButton(
                 onPressed: () {
                   setState(() {
-                    final allSelected = selectedBooks.values.every((value) => value);
+                    final allSelected =
+                        selectedBooks.values.every((value) => value);
                     selectedBooks.updateAll((key, value) => !allSelected);
                   });
                 },
@@ -90,19 +130,19 @@ class _BookSelectionSheetWidgetState extends State<BookSelectionSheetWidget> {
   }
 
   Widget _buildBookTile(Book book) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    
     if (book.series == null || book.series!.isEmpty) {
       return ListTile(
         leading: Checkbox(
-          value: selectedBooks[book.epub] ?? false,
-          onChanged: (value) {
-            setState(() {
-              selectedBooks[book.epub] = value ?? false;
-            });
-          },
-
+          value: book.epub.isNotEmpty
+              ? (selectedBooks[book.epub] ?? false)
+              : false,
+          onChanged: book.epub.isEmpty
+              ? null
+              : (value) {
+                  setState(() {
+                    selectedBooks[book.epub] = value ?? false;
+                  });
+                },
         ),
         title: Text(book.title ?? "Untitled Book"),
       );
@@ -111,14 +151,10 @@ class _BookSelectionSheetWidgetState extends State<BookSelectionSheetWidget> {
         title: Row(
           children: [
             Checkbox(
-              value: selectedBooks[book.epub] ?? false,
+              value: _isParentChecked(book),
               onChanged: (value) {
                 setState(() {
-                  final newValue = value ?? false;
-                  selectedBooks[book.epub] = newValue;
-                  for (var series in book.series ?? []) {
-                    selectedBooks[series.epub] = newValue;
-                  }
+                  _setParentChecked(book, value ?? false);
                 });
               },
             ),
@@ -132,15 +168,16 @@ class _BookSelectionSheetWidgetState extends State<BookSelectionSheetWidget> {
                 child: Row(
                   children: [
                     Checkbox(
-                      value: selectedBooks[series.epub] ?? false,
-                      onChanged: (value) {
-                        setState(() {
-                          selectedBooks[series.epub] = value ?? false;
-                          final allSelected = book.series!
-                              .every((s) => selectedBooks[s.epub] == true);
-                          selectedBooks[book.epub] = allSelected;
-                        });
-                      },
+                      value: series.epub.isNotEmpty
+                          ? (selectedBooks[series.epub] ?? false)
+                          : false,
+                      onChanged: series.epub.isEmpty
+                          ? null
+                          : (value) {
+                              setState(() {
+                                _onChildChanged(book, series, value ?? false);
+                              });
+                            },
                     ),
                     Text(series.title ?? "Untitled Series"),
                   ],
@@ -152,4 +189,3 @@ class _BookSelectionSheetWidgetState extends State<BookSelectionSheetWidget> {
     }
   }
 }
-
