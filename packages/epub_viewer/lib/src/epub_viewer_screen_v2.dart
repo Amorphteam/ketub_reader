@@ -16,10 +16,12 @@ import 'widgets/epub_content_list.dart';
 import 'widgets/epub_page_slider.dart';
 import 'widgets/epub_viewer_app_bar.dart';
 import 'widgets/epub_viewer_state_extractor.dart';
+import 'widgets/history_sheet_list.dart';
 import 'widgets/page_jump_dialog.dart';
 import 'widgets/search_navigation_buttons.dart';
 import 'widgets/style_sheet.dart';
 import 'widgets/toc_tree_list_widget.dart';
+import 'models/epub_viewer_persistence.dart';
 
 export 'widgets/epub_content_list.dart' show CustomStyleBuilder;
 
@@ -49,6 +51,8 @@ class EpubViewerScreenV2 extends StatefulWidget {
     this.customStyle,
     this.customStyleBuilder,
     this.keepStatusBarVisible = false,
+    this.showHistoryButton = false,
+    this.onHistoryItemTap,
   });
 
   final EpubViewerEntryData entryData;
@@ -102,6 +106,14 @@ class EpubViewerScreenV2 extends StatefulWidget {
   /// When true, the status bar stays visible while reading (only the Android
   /// navigation bar is hidden in immersive mode). Defaults to false.
   final bool keepStatusBarVisible;
+  /// When true, shows a history icon that opens last-per-book reading history.
+  final bool showHistoryButton;
+  /// Called when the user picks a history entry for a different book than the
+  /// one currently open. Same-book picks jump inside the viewer.
+  final Future<void> Function(
+    BuildContext context,
+    EpubHistoryEntry history,
+  )? onHistoryItemTap;
 
   @override
   _EpubViewerScreenV2State createState() => _EpubViewerScreenV2State();
@@ -374,6 +386,10 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
       onStylePressed: () => _showStyleBottomSheet(context, cubit, stateData),
       onBookmarkPressed: () => _handleBookmarkToggle(context, cubit),
       onTocPressed: () => _showTocBottomSheet(context, cubit, isDarkMode),
+      showHistoryButton: widget.showHistoryButton,
+      onHistoryPressed: widget.showHistoryButton
+          ? () => _showHistoryBottomSheet(context, cubit)
+          : null,
       showExtraActionButton: widget.onExtraActionPressed != null && isExtraVisible,
       onExtraActionPressed: widget.onExtraActionPressed != null && isExtraVisible
           ? () => _handleExtraActionPressed(context, stateData)
@@ -1344,6 +1360,111 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
           ),
         ),
       ),
+    );
+  }
+
+  String _normalizeBookPath(String? path) {
+    if (path == null) return '';
+    return path.replaceFirst('assets/epub/', '').trim();
+  }
+
+  Future<void> _showHistoryBottomSheet(
+    BuildContext context,
+    EpubViewerCubit cubit,
+  ) async {
+    List<EpubHistoryEntry> entries;
+    try {
+      entries = await cubit.persistence.historyDataSource.getLatestHistoryPerBook();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تحميل سجل القراءة')),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+
+    final currentBookPath = _normalizeBookPath(cubit.currentBookPath);
+    final scheme = Theme.of(context).colorScheme;
+
+    await showModalBottomSheet<void>(
+      backgroundColor: scheme.surface,
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.5,
+            minChildSize: 0.25,
+            maxChildSize: 1.0,
+            builder: (context, scrollController) {
+              return StatefulBuilder(
+                builder: (context, setSheetState) {
+                  return ColoredBox(
+                    color: scheme.surface,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                          child: Text(
+                            'سجل القراءة',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                          ),
+                        ),
+                        Expanded(
+                          child: HistorySheetList(
+                            historyList: entries,
+                            scrollController: scrollController,
+                            showItemPageNumber: false,
+                            onDelete: (history) async {
+                              final id = history.id;
+                              if (id == null) return;
+                              await cubit.persistence.historyDataSource
+                                  .deleteHistory(id);
+                              setSheetState(() {
+                                entries = List<EpubHistoryEntry>.from(entries)
+                                  ..removeWhere((e) => e.id == id);
+                              });
+                            },
+                            onHistoryTap: (history) async {
+                              final historyPath =
+                                  _normalizeBookPath(history.bookPath);
+                              final page =
+                                  (double.tryParse(history.pageIndex) ?? 0)
+                                      .toInt();
+
+                              Navigator.pop(sheetContext);
+
+                              if (historyPath.isNotEmpty &&
+                                  historyPath == currentBookPath) {
+                                _navigationCoordinator.requestJump();
+                                await cubit.jumpToPage(newPage: page);
+                                return;
+                              }
+
+                              final callback = widget.onHistoryItemTap;
+                              if (callback != null && mounted) {
+                                await callback(this.context, history);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
     );
   }
 

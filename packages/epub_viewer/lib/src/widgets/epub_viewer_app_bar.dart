@@ -30,6 +30,9 @@ class EpubViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
   final bool showSearchButton;
   /// When false, the table-of-contents action is not shown.
   final bool showTocButton;
+  /// When true, shows a history icon that opens last-per-book reading history.
+  final bool showHistoryButton;
+  final VoidCallback? onHistoryPressed;
   /// Status bar style (icon brightness). When null, falls back to the theme.
   final SystemUiOverlayStyle? systemOverlayStyle;
 
@@ -54,6 +57,8 @@ class EpubViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.editionSwitchIcon,
     this.showSearchButton = true,
     this.showTocButton = true,
+    this.showHistoryButton = false,
+    this.onHistoryPressed,
     this.systemOverlayStyle,
   });
 
@@ -139,6 +144,13 @@ class EpubViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
                             : Icons.swap_horiz_rounded),
                   ),
                   onPressed: onEditionSwitchPressed,
+                ),
+              if (showHistoryButton)
+                IconButton(
+                  icon: Icon(
+                    isIOS ? CupertinoIcons.clock : Icons.history_rounded,
+                  ),
+                  onPressed: onHistoryPressed,
                 ),
               if (showTocButton)
                 IconButton(

@@ -3,7 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubit/bookmark_cubit.dart';
 import '../models/bookmark_models.dart';
 
-const double _tocBaseFontSize = 18.0;
+const double _tocBaseFontSize = 16.0;
 
 class HistoryListWidget extends StatelessWidget {
   const HistoryListWidget({
@@ -31,7 +31,11 @@ class HistoryListWidget extends StatelessWidget {
   }
 
   Widget _buildRow(BuildContext context, History history) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final int intValue = _pageDisplay(history);
+
+    // RTL Row: first = right (bullet + title), last = left (delete).
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -39,39 +43,61 @@ class HistoryListWidget extends StatelessWidget {
         onRefresh();
       },
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 7, end: 8),
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      history.title,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: _tocBaseFontSize,
+                        color: scheme.onSurface,
+                      ),
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (showItemPageNumber) ...[
+            const SizedBox(width: 8),
+            Text(
+              (intValue + 1).toString(),
+              style: theme.textTheme.titleSmall,
+            ),
+          ],
+          const SizedBox(width: 12),
           GestureDetector(
             onTap: () {
               context.read<BookmarkCubit>().deleteHistory(history.id!);
             },
             child: CircleAvatar(
               radius: 12,
-              backgroundColor: Theme.of(context).colorScheme.primary,
+              backgroundColor: scheme.primary,
               child: Icon(
                 Icons.close_rounded,
                 size: 16,
-                color: Theme.of(context).colorScheme.onPrimary,
+                color: scheme.onPrimary,
               ),
             ),
           ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Text(
-                history.title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontSize: _tocBaseFontSize),
-                textAlign: TextAlign.right,
-              ),
-            ),
-          ),
-          if (showItemPageNumber)
-            Text(
-              (intValue + 1).toString(),
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
         ],
       ),
     );

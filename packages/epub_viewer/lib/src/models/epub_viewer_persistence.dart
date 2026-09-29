@@ -20,12 +20,14 @@ class EpubBookmark {
 /// Represents a history entry for tracking last-read locations.
 class EpubHistoryEntry {
   const EpubHistoryEntry({
+    this.id,
     required this.title,
     required this.bookName,
     required this.bookPath,
     required this.pageIndex,
   });
 
+  final int? id;
   final String title;
   final String bookName;
   final String bookPath;
@@ -42,6 +44,11 @@ abstract class BookmarkDataSource {
 /// Abstraction over reading history persistence.
 abstract class HistoryDataSource {
   Future<bool> saveHistory(EpubHistoryEntry historyEntry);
+
+  /// Latest history visit per book (`bookPath`), newest first overall.
+  Future<List<EpubHistoryEntry>> getLatestHistoryPerBook();
+
+  Future<void> deleteHistory(int id);
 }
 
 /// Abstraction over search functionality.
@@ -70,4 +77,3 @@ class EpubViewerPersistence {
   final SearchService searchService;
   final PageProgressStore pageProgressStore;
 }
-
