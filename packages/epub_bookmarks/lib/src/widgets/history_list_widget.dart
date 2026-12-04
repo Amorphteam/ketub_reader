@@ -136,15 +136,15 @@ class HistoryListWidget extends StatelessWidget {
     );
   }
 
-  int _columnCount(double width) {
-    if (width >= 1200) return 4;
-    if (width >= 900) return 3;
-    if (width >= 600) return 2;
-    return 1;
+  /// Phone stays one column. Tablet portrait uses 2, landscape uses 3.
+  int _columnCount(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    if (size.shortestSide < 600) return 1;
+    return size.width > size.height ? 3 : 2;
   }
 
   List<Widget> _columnRows(BuildContext context, List<Widget> tiles) {
-    final columns = _columnCount(MediaQuery.sizeOf(context).width);
+    final columns = _columnCount(context);
     if (columns == 1) return tiles;
     final rows = <Widget>[];
     for (var i = 0; i < tiles.length; i += columns) {
