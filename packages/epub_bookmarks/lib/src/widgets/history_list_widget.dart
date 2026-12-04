@@ -136,22 +136,49 @@ class HistoryListWidget extends StatelessWidget {
     );
   }
 
+  int _columnCount(double width) {
+    if (width >= 1200) return 4;
+    if (width >= 900) return 3;
+    if (width >= 600) return 2;
+    return 1;
+  }
+
+  List<Widget> _columnRows(BuildContext context, List<Widget> tiles) {
+    final columns = _columnCount(MediaQuery.sizeOf(context).width);
+    if (columns == 1) return tiles;
+    final rows = <Widget>[];
+    for (var i = 0; i < tiles.length; i += columns) {
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var c = 0; c < columns; c++)
+              Expanded(
+                child: i + c < tiles.length
+                    ? tiles[i + c]
+                    : const SizedBox.shrink(),
+              ),
+          ],
+        ),
+      );
+    }
+    return rows;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!groupResultsByBookName) {
-      return ListView.builder(
-        padding: const EdgeInsets.only(top: 16.0, right: 8.0, left: 8.0),
-        itemCount: historyList.length,
-        itemBuilder: (context, index) {
-          final history = historyList[index];
-          final row = _buildRow(context, history);
-          final last = index == historyList.length - 1;
-          return _wrapItem(
+      final tiles = <Widget>[
+        for (var index = 0; index < historyList.length; index++)
+          _wrapItem(
             context,
-            row,
-            showDividerAfter: !itemUseCard && !last,
-          );
-        },
+            _buildRow(context, historyList[index]),
+            showDividerAfter: !itemUseCard && index != historyList.length - 1,
+          ),
+      ];
+      return ListView(
+        padding: const EdgeInsets.only(top: 16.0, right: 8.0, left: 8.0),
+        children: _columnRows(context, tiles),
       );
     }
 
@@ -184,17 +211,14 @@ class HistoryListWidget extends StatelessWidget {
                 ),
               ),
             ),
-            ...bookHistory.asMap().entries.map((entry) {
-              final i = entry.key;
-              final history = entry.value;
-              final row = _buildRow(context, history);
-              final last = i == bookHistory.length - 1;
-              return _wrapItem(
-                context,
-                row,
-                showDividerAfter: !itemUseCard && !last,
-              );
-            }),
+            ..._columnRows(context, [
+              for (var i = 0; i < bookHistory.length; i++)
+                _wrapItem(
+                  context,
+                  _buildRow(context, bookHistory[i]),
+                  showDividerAfter: !itemUseCard && i != bookHistory.length - 1,
+                ),
+            ]),
           ],
         );
       },

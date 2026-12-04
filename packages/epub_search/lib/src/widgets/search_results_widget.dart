@@ -182,14 +182,14 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
     bool isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
     if (!widget.groupResultsByBookName) {
-      return ListView.builder(
-        itemCount: widget.searchResults.length,
-        itemBuilder: (context, index) {
-          final result = widget.searchResults[index];
-          return Column(
-            children: _buildResultList(result),
-          );
-        },
+      return ListView(
+        children: _columnRows(
+          context,
+          widget.searchResults
+              .map((result) => _buildResultList(result))
+              .expand((widgets) => widgets)
+              .toList(),
+        ),
       );
     }
 
@@ -267,15 +267,16 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
                       ),
                     ),
                     if (isExpanded) ...[
-                      ...widget.searchResults
-                          .where((result) => result.bookTitle == currentBookTitle)
-                          .map((result) => _buildResultList(result))
-                          .expand((x) => x),
-                      if (expandedResults.isNotEmpty) ...[
+                      ..._columnRows(context, [
+                        ...widget.searchResults
+                            .where((result) =>
+                                result.bookTitle == currentBookTitle)
+                            .map((result) => _buildResultList(result))
+                            .expand((x) => x),
                         ...expandedResults
                             .map((result) => _buildResultList(result))
                             .expand((x) => x),
-                      ],
+                      ]),
                       if (isLastResultOfBook) ...[
                         if (shouldShowLoadMore &&
                             (_hasMoreResults[currentBookTitle] ?? true)) ...[
@@ -444,6 +445,35 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
           ),
       ],
     );
+  }
+
+  int _columnCount(double width) {
+    if (width >= 1200) return 4;
+    if (width >= 900) return 3;
+    if (width >= 600) return 2;
+    return 1;
+  }
+
+  List<Widget> _columnRows(BuildContext context, List<Widget> tiles) {
+    final columns = _columnCount(MediaQuery.sizeOf(context).width);
+    if (columns == 1) return tiles;
+    final rows = <Widget>[];
+    for (var i = 0; i < tiles.length; i += columns) {
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var c = 0; c < columns; c++)
+              Expanded(
+                child: i + c < tiles.length
+                    ? tiles[i + c]
+                    : const SizedBox.shrink(),
+              ),
+          ],
+        ),
+      );
+    }
+    return rows;
   }
 
   List<Widget> _buildResultList(SearchModel result, {bool showBookTitle = false}) {
