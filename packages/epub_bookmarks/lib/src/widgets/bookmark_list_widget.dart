@@ -139,33 +139,13 @@ class BookmarkListWidget extends StatelessWidget {
     );
   }
 
-  /// Phone stays one column. Tablet portrait uses 2, landscape uses 3.
-  int _columnCount(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    if (size.shortestSide < 600) return 1;
-    return size.width > size.height ? 3 : 2;
-  }
-
-  List<Widget> _columnRows(BuildContext context, List<Widget> tiles) {
-    final columns = _columnCount(context);
-    if (columns == 1) return tiles;
-    final rows = <Widget>[];
-    for (var i = 0; i < tiles.length; i += columns) {
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var c = 0; c < columns; c++)
-              Expanded(
-                child: i + c < tiles.length
-                    ? tiles[i + c]
-                    : const SizedBox.shrink(),
-              ),
-          ],
-        ),
-      );
-    }
-    return rows;
+  /// Extra inset on wide screens so the single column does not span the tablet.
+  EdgeInsets _listPadding(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final extra = width <= 600
+        ? 0.0
+        : (width - (600 + (width - 600) * 0.28).clamp(600.0, 780.0)) / 2;
+    return EdgeInsets.only(top: 16, right: 8 + extra, left: 8 + extra);
   }
 
   @override
@@ -180,8 +160,8 @@ class BookmarkListWidget extends StatelessWidget {
           ),
       ];
       return ListView(
-        padding: const EdgeInsets.only(top: 16.0, right: 8.0, left: 8.0),
-        children: _columnRows(context, tiles),
+        padding: _listPadding(context),
+        children: tiles,
       );
     }
 
@@ -191,7 +171,7 @@ class BookmarkListWidget extends StatelessWidget {
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.only(top: 16.0, right: 8.0, left: 8.0),
+      padding: _listPadding(context),
       itemCount: groupedBookmarks.length,
       itemBuilder: (context, bookIndex) {
         final bookName = groupedBookmarks.keys.elementAt(bookIndex);
@@ -214,15 +194,13 @@ class BookmarkListWidget extends StatelessWidget {
                 ),
               ),
             ),
-            ..._columnRows(context, [
-              for (var i = 0; i < bookBookmarks.length; i++)
-                _wrapItem(
-                  context,
-                  _buildRow(context, bookBookmarks[i]),
-                  showDividerAfter:
-                      !itemUseCard && i != bookBookmarks.length - 1,
-                ),
-            ]),
+            for (var i = 0; i < bookBookmarks.length; i++)
+              _wrapItem(
+                context,
+                _buildRow(context, bookBookmarks[i]),
+                showDividerAfter:
+                    !itemUseCard && i != bookBookmarks.length - 1,
+              ),
           ],
         );
       },

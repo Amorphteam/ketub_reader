@@ -183,13 +183,11 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
 
     if (!widget.groupResultsByBookName) {
       return ListView(
-        children: _columnRows(
-          context,
-          widget.searchResults
-              .map((result) => _buildResultList(result))
-              .expand((widgets) => widgets)
-              .toList(),
-        ),
+        padding: _listPadding(context),
+        children: widget.searchResults
+            .map((result) => _buildResultList(result))
+            .expand((widgets) => widgets)
+            .toList(),
       );
     }
 
@@ -197,6 +195,7 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
       children: [
         Expanded(
           child: ListView.builder(
+            padding: _listPadding(context),
             itemCount: widget.searchResults.length,
             itemBuilder: (context, index) {
               final currentBookTitle = widget.searchResults[index].bookTitle;
@@ -267,16 +266,14 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
                       ),
                     ),
                     if (isExpanded) ...[
-                      ..._columnRows(context, [
-                        ...widget.searchResults
-                            .where((result) =>
-                                result.bookTitle == currentBookTitle)
-                            .map((result) => _buildResultList(result))
-                            .expand((x) => x),
-                        ...expandedResults
-                            .map((result) => _buildResultList(result))
-                            .expand((x) => x),
-                      ]),
+                      ...widget.searchResults
+                          .where((result) =>
+                              result.bookTitle == currentBookTitle)
+                          .map((result) => _buildResultList(result))
+                          .expand((x) => x),
+                      ...expandedResults
+                          .map((result) => _buildResultList(result))
+                          .expand((x) => x),
                       if (isLastResultOfBook) ...[
                         if (shouldShowLoadMore &&
                             (_hasMoreResults[currentBookTitle] ?? true)) ...[
@@ -447,33 +444,13 @@ class _SearchResultsWidgetState extends State<SearchResultsWidget> {
     );
   }
 
-  /// Phone stays one column. Tablet portrait uses 2, landscape uses 3.
-  int _columnCount(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    if (size.shortestSide < 600) return 1;
-    return size.width > size.height ? 3 : 2;
-  }
-
-  List<Widget> _columnRows(BuildContext context, List<Widget> tiles) {
-    final columns = _columnCount(context);
-    if (columns == 1) return tiles;
-    final rows = <Widget>[];
-    for (var i = 0; i < tiles.length; i += columns) {
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var c = 0; c < columns; c++)
-              Expanded(
-                child: i + c < tiles.length
-                    ? tiles[i + c]
-                    : const SizedBox.shrink(),
-              ),
-          ],
-        ),
-      );
-    }
-    return rows;
+  /// Extra inset on wide screens so the single column does not span the tablet.
+  EdgeInsets _listPadding(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width <= 600) return EdgeInsets.zero;
+    final content = (600 + (width - 600) * 0.28).clamp(600.0, 780.0);
+    final extra = (width - content) / 2;
+    return EdgeInsets.symmetric(horizontal: extra);
   }
 
   List<Widget> _buildResultList(SearchModel result, {bool showBookTitle = false}) {
