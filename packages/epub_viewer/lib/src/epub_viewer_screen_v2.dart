@@ -17,7 +17,6 @@ import 'widgets/epub_page_slider.dart';
 import 'widgets/epub_viewer_app_bar.dart';
 import 'widgets/epub_viewer_state_extractor.dart';
 import 'widgets/history_sheet_list.dart';
-import 'widgets/page_bookmark_ribbon.dart';
 import 'widgets/page_jump_dialog.dart';
 import 'widgets/search_navigation_buttons.dart';
 import 'widgets/style_sheet.dart';
@@ -147,8 +146,6 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
   int? _visiblePageIndex;
   /// Sticky bookmark flag for the current page (survives transient states).
   bool _pageBookmarked = false;
-  /// Plays the red ribbon drop-in once after a successful add.
-  bool _playBookmarkAddAnimation = false;
 
   @override
   void initState() {
@@ -341,23 +338,6 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
                     stateData,
                     isDarkMode,
                     showBottomBar: widget.showBottomBar && cubit.isSliderVisible,
-                  ),
-                  // Red page bookmark — hangs on the outer edge of the page.
-                  Positioned.directional(
-                    textDirection: TextDirection.rtl,
-                    top: 4,
-                    start: 10,
-                    child: IgnorePointer(
-                      child: PageBookmarkRibbon(
-                        visible: _pageBookmarked || stateData.isBookmarked,
-                        playAddAnimation: _playBookmarkAddAnimation,
-                        onAddAnimationDone: () {
-                          if (mounted) {
-                            setState(() => _playBookmarkAddAnimation = false);
-                          }
-                        },
-                      ),
-                    ),
                   ),
                   _buildSearchNavigation(stateData),
                   if (_openingExternalSearch) _buildOpeningBusyOverlay(context),
@@ -644,11 +624,8 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
       pageChanged: (pageNumber, _) {
         final marked =
             context.read<EpubViewerCubit>().isCurrentPageBookmarked;
-        if (_pageBookmarked != marked || _playBookmarkAddAnimation) {
-          setState(() {
-            _pageBookmarked = marked;
-            _playBookmarkAddAnimation = false;
-          });
+        if (_pageBookmarked != marked) {
+          setState(() => _pageBookmarked = marked);
         }
         if (_pendingSliderCommit) {
           _pendingSliderCommit = false;
@@ -710,7 +687,7 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: const Text(
-                  'لا توجد ترجمات مفعلة. يرجى تفعيل ترجمة على الأقل من الإعدادات.'),
+                  'لا توجد ترجمات مفعلة. يرجى تفعيل ترجمة واحدة على الأقل من الإعدادات.'),
               duration: const Duration(seconds: 6),
               behavior: SnackBarBehavior.floating,
               action: SnackBarAction(
@@ -722,11 +699,10 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
         }
       },
       bookmarkAdded: (status) {
-        if (status == 1 && mounted) {
-          setState(() {
-            _pageBookmarked = true;
-            _playBookmarkAddAnimation = true;
-          });
+        if (status == 1 && mounted && !_pageBookmarked) {
+          setState(() => _pageBookmarked = true);
+        } else if (status == 1) {
+          _pageBookmarked = true;
         }
       },
       bookmarkPresent: () {
@@ -737,14 +713,10 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
         }
       },
       bookmarkAbsent: () {
-        if (mounted && (_pageBookmarked || _playBookmarkAddAnimation)) {
-          setState(() {
-            _pageBookmarked = false;
-            _playBookmarkAddAnimation = false;
-          });
+        if (mounted && _pageBookmarked) {
+          setState(() => _pageBookmarked = false);
         } else {
           _pageBookmarked = false;
-          _playBookmarkAddAnimation = false;
         }
       },
       orElse: () {},

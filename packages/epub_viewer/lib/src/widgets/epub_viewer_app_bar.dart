@@ -116,16 +116,13 @@ class EpubViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
                 onPressed: onStylePressed,
               ),
               IconButton(
-                icon: Icon(
-                  isBookmarked
-                      ? (isIOS
-                          ? CupertinoIcons.bookmark_fill
-                          : Icons.bookmark)
-                      : (isIOS
-                          ? CupertinoIcons.bookmark
-                          : Icons.bookmark_border),
-                  color: isBookmarked ? const Color(0xFFC62828) : null,
-                ),
+                icon: isBookmarked
+                    ? Icon(isIOS
+                        ? CupertinoIcons.bookmark_fill
+                        : Icons.bookmark)
+                    : Icon(isIOS
+                        ? CupertinoIcons.bookmark
+                        : Icons.bookmark_border),
                 onPressed: onBookmarkPressed,
               ),
               if (showExtraActionButton)
