@@ -26,7 +26,9 @@ class EpubViewerStateExtractor {
 
     final isBookmarked = state.maybeWhen(
       bookmarkPresent: () => true,
-      orElse: () => false,
+      bookmarkAbsent: () => false,
+      bookmarkAdded: (status) => status == 1,
+      orElse: () => cubit?.isCurrentPageBookmarked ?? false,
     );
 
     // Extract search results - use from state if available, otherwise use cubit's cached results

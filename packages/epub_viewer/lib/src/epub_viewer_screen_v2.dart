@@ -17,6 +17,7 @@ import 'widgets/epub_page_slider.dart';
 import 'widgets/epub_viewer_app_bar.dart';
 import 'widgets/epub_viewer_state_extractor.dart';
 import 'widgets/history_sheet_list.dart';
+import 'widgets/page_bookmark_ribbon.dart';
 import 'widgets/page_jump_dialog.dart';
 import 'widgets/search_navigation_buttons.dart';
 import 'widgets/style_sheet.dart';
@@ -142,6 +143,12 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
   EpubViewerCubit? _cubit; // Cache cubit reference for safe disposal
   Timer? _scrollDebounceTimer; // Debounce scroll listener to reduce emissions
   bool _isPageChangeFromScroll = false; // Track if page change came from scroll
+  /// Page that currently fills the screen, even before the cubit catches up.
+  int? _visiblePageIndex;
+  /// Sticky bookmark flag for the current page (survives transient states).
+  bool _pageBookmarked = false;
+  /// Plays the red ribbon drop-in once after a successful add.
+  bool _playBookmarkAddAnimation = false;
 
   @override
   void initState() {
@@ -180,9 +187,22 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
         visiblePositions = positions;
       }
 
-      final currentPageIndex = visiblePositions.reduce(
-        (max, position) => position.index > max.index ? position : max,
-      ).index;
+      final currentPageIndex = visiblePositions.reduce((best, position) {
+        double visible(ItemPosition item) {
+          final leading = item.itemLeadingEdge.clamp(0.0, 1.0);
+          final trailing = item.itemTrailingEdge.clamp(0.0, 1.0);
+          return (trailing - leading).clamp(0.0, 1.0);
+        }
+
+        final nextVisible = visible(position);
+        final bestVisible = visible(best);
+        if (nextVisible > bestVisible) return position;
+        if (nextVisible < bestVisible) return best;
+        return position.itemLeadingEdge < best.itemLeadingEdge
+            ? position
+            : best;
+      }).index;
+      _visiblePageIndex = currentPageIndex;
 
       // Debounce scroll updates to reduce state emissions and rebuilds
       _scrollDebounceTimer?.cancel();
@@ -322,6 +342,23 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
                     isDarkMode,
                     showBottomBar: widget.showBottomBar && cubit.isSliderVisible,
                   ),
+                  // Red page bookmark — hangs on the outer edge of the page.
+                  Positioned.directional(
+                    textDirection: TextDirection.rtl,
+                    top: 4,
+                    start: 10,
+                    child: IgnorePointer(
+                      child: PageBookmarkRibbon(
+                        visible: _pageBookmarked || stateData.isBookmarked,
+                        playAddAnimation: _playBookmarkAddAnimation,
+                        onAddAnimationDone: () {
+                          if (mounted) {
+                            setState(() => _playBookmarkAddAnimation = false);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
                   _buildSearchNavigation(stateData),
                   if (_openingExternalSearch) _buildOpeningBusyOverlay(context),
                 ],
@@ -359,7 +396,7 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
     return EpubViewerAppBar(
       systemOverlayStyle: systemOverlayStyle,
       isSearchOpen: cubit.isSearchOpen,
-      isBookmarked: stateData.isBookmarked,
+      isBookmarked: _pageBookmarked || stateData.isBookmarked,
       isAboutUsBook: cubit.isAboutUsBook,
       focusNode: focusNode,
       textEditingController: textEditingController,
@@ -605,6 +642,14 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
         });
       },
       pageChanged: (pageNumber, _) {
+        final marked =
+            context.read<EpubViewerCubit>().isCurrentPageBookmarked;
+        if (_pageBookmarked != marked || _playBookmarkAddAnimation) {
+          setState(() {
+            _pageBookmarked = marked;
+            _playBookmarkAddAnimation = false;
+          });
+        }
         if (_pendingSliderCommit) {
           _pendingSliderCommit = false;
           if (_sliderDragValue != null) {
@@ -665,7 +710,7 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: const Text(
-                  'لا توجد ترجمات مفعلة. يرجى تفعيل ترجمة واحدة على الأقل من الإعدادات.'),
+                  'لا توجد ترجمات مفعلة. يرجى تفعيل ترجمة على الأقل من الإعدادات.'),
               duration: const Duration(seconds: 6),
               behavior: SnackBarBehavior.floating,
               action: SnackBarAction(
@@ -674,6 +719,32 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
               ),
             ),
           );
+        }
+      },
+      bookmarkAdded: (status) {
+        if (status == 1 && mounted) {
+          setState(() {
+            _pageBookmarked = true;
+            _playBookmarkAddAnimation = true;
+          });
+        }
+      },
+      bookmarkPresent: () {
+        if (mounted && !_pageBookmarked) {
+          setState(() => _pageBookmarked = true);
+        } else {
+          _pageBookmarked = true;
+        }
+      },
+      bookmarkAbsent: () {
+        if (mounted && (_pageBookmarked || _playBookmarkAddAnimation)) {
+          setState(() {
+            _pageBookmarked = false;
+            _playBookmarkAddAnimation = false;
+          });
+        } else {
+          _pageBookmarked = false;
+          _playBookmarkAddAnimation = false;
         }
       },
       orElse: () {},
@@ -1277,6 +1348,12 @@ class _EpubViewerScreenV2State extends State<EpubViewerScreenV2> {
   }
 
   Future<void> _handleBookmarkToggle(BuildContext context, EpubViewerCubit cubit) async {
+    final visible = _visiblePageIndex;
+    if (visible != null && visible != cubit.currentPage) {
+      _isPageChangeFromScroll = true;
+      cubit.updateCurrentPageFromScroll(visible);
+      _isPageChangeFromScroll = false;
+    }
     await cubit.toggleBookmark();
     await widget.onBookmarksChanged?.call();
   }

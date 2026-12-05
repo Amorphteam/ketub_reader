@@ -54,6 +54,14 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
   
   // Track current page for slider
   int _currentPage = 0;
+  int _bookmarkEpoch = 0;
+  final Set<String> _bookmarkedPages = {};
+  Timer? _bookmarkCheckTimer;
+
+  /// Whether the page currently on screen is saved. Survives style and page
+  /// states that are not themselves bookmark states.
+  bool get isCurrentPageBookmarked =>
+      _bookmarkedPages.contains(_currentPage.toString());
   
   // UI State
   bool _isSliderVisible = true;
@@ -207,48 +215,95 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
         DateTime.now().add(const Duration(milliseconds: 450));
   }
 
+  void _invalidateBookmarkChecks() {
+    _bookmarkEpoch++;
+    _bookmarkCheckTimer?.cancel();
+  }
+
+  void _rememberBookmark(String pageIndex, bool marked) {
+    if (marked) {
+      _bookmarkedPages.add(pageIndex);
+    } else {
+      _bookmarkedPages.remove(pageIndex);
+    }
+  }
+
+  void _scheduleBookmarkCheck(
+    String bookPath, {
+    Duration delay = const Duration(milliseconds: 200),
+  }) {
+    _bookmarkCheckTimer?.cancel();
+    final epoch = _bookmarkEpoch;
+    _bookmarkCheckTimer = Timer(delay, () {
+      if (epoch != _bookmarkEpoch) return;
+      checkBookmark(bookPath, _currentPage.toString());
+    });
+  }
+
   Future<void> checkBookmark(String bookPath, String pageIndex) async {
+    final epoch = _bookmarkEpoch;
     try {
       final bool isBookmarked =
           await persistence.bookmarkDataSource.isBookmarked(bookPath, pageIndex);
+      if (epoch != _bookmarkEpoch || pageIndex != _currentPage.toString()) {
+        return;
+      }
+      _rememberBookmark(pageIndex, isBookmarked);
       emit(isBookmarked
           ? const EpubViewerState.bookmarkPresent()
           : const EpubViewerState.bookmarkAbsent());
     } catch (e, st) {
       debugPrint('checkBookmark failed: $e\n$st');
+      if (epoch != _bookmarkEpoch || pageIndex != _currentPage.toString()) {
+        return;
+      }
+      _rememberBookmark(pageIndex, false);
       emit(const EpubViewerState.bookmarkAbsent());
     }
   }
 
-  /// Toggle bookmark - add if not exists, remove if exists
+  /// Toggle bookmark for the page on screen. Later page-scroll checks cannot
+  /// overwrite this result.
   Future<void> toggleBookmark() async {
     if (_assetPath == null || _spineHtmlContent == null) return;
-    
-    // Extract just the filename from the asset path (e.g., 'assets/epub/1.epub' -> '1.epub')
+
+    _invalidateBookmarkChecks();
+    final epoch = _bookmarkEpoch;
     final String bookPath = _assetPath!.replaceFirst('assets/epub/', '');
     final String pageIndex = _currentPage.toString();
-    
-    // Check if bookmark exists
-    final bool isBookmarked = await persistence.bookmarkDataSource.isBookmarked(bookPath, pageIndex);
-    
+
+    final bool isBookmarked =
+        await persistence.bookmarkDataSource.isBookmarked(bookPath, pageIndex);
+    if (epoch != _bookmarkEpoch) return;
+
     if (isBookmarked) {
-      // Remove bookmark
-      await removeBookmark(bookPath, pageIndex);
-      await checkBookmark(bookPath, pageIndex);
-    } else {
-      // Add bookmark
-      final String? headingTitle = findPreviousHeading(_currentPage);
-      final String bookmarkTitle = headingTitle ?? 'علامة مرجعية على كتاب $_cachedBookTitle';
-      
-      final reference = EpubBookmark(
+      await persistence.bookmarkDataSource.removeBookmark(bookPath, pageIndex);
+      if (epoch != _bookmarkEpoch) return;
+      _rememberBookmark(pageIndex, false);
+      emit(const EpubViewerState.bookmarkAbsent());
+      return;
+    }
+
+    final String? headingTitle = findPreviousHeading(_currentPage);
+    final String bookmarkTitle =
+        headingTitle ?? 'علامة مرجعية على كتاب $_cachedBookTitle';
+    final saved = await persistence.bookmarkDataSource.saveBookmark(
+      EpubBookmark(
         title: bookmarkTitle,
         bookName: _cachedBookTitle,
         bookPath: bookPath,
         pageIndex: pageIndex,
-      );
-      
-      await addBookmark(reference);
-      await checkBookmark(bookPath, pageIndex);
+        fileName: _getCurrentSectionFileName(),
+      ),
+    );
+    if (epoch != _bookmarkEpoch) return;
+    final nowMarked = saved ||
+        await persistence.bookmarkDataSource.isBookmarked(bookPath, pageIndex);
+    if (epoch != _bookmarkEpoch) return;
+    _rememberBookmark(pageIndex, nowMarked);
+    emit(EpubViewerState.bookmarkAdded(status: nowMarked ? 1 : -1));
+    if (nowMarked) {
+      emit(const EpubViewerState.bookmarkPresent());
     }
   }
 
@@ -493,10 +548,7 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
       // Check bookmark after page change
       if (_assetPath != null) {
         final String bookPath = _assetPath!.replaceFirst('assets/epub/', '');
-        // Debounce bookmark check to reduce database calls
-        Future.delayed(const Duration(milliseconds: 500), () {
-          checkBookmark(bookPath, _currentPage.toString());
-        });
+        _scheduleBookmarkCheck(bookPath);
       }
     }
     if (chapterFileName != null) {
@@ -537,7 +589,6 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
   }
 
   /// Update current page from scroll position (debounced)
-  Timer? _scrollDebounceTimer;
   void updateCurrentPageFromScroll(int pageIndex) {
     final until = _suppressScrollPageSyncUntil;
     if (until != null && DateTime.now().isBefore(until)) {
@@ -547,14 +598,10 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
       _currentPage = pageIndex;
       _emitPageChanged(_currentPage);
       
-      // Debounce bookmark check to reduce database calls
-      _scrollDebounceTimer?.cancel();
-      _scrollDebounceTimer = Timer(const Duration(milliseconds: 500), () {
-        if (_assetPath != null) {
-          final String bookPath = _assetPath!.replaceFirst('assets/epub/', '');
-          checkBookmark(bookPath, _currentPage.toString());
-        }
-      });
+      if (_assetPath != null) {
+        final String bookPath = _assetPath!.replaceFirst('assets/epub/', '');
+        _scheduleBookmarkCheck(bookPath);
+      }
       
       // Debounce history saving (save after user stops scrolling for a bit)
       _historySaveTimer?.cancel();
@@ -609,9 +656,14 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
     }
   }
 
-  /// Toggle slider visibility
+  /// Show or hide the reading chrome (app bar + bottom slider).
   void toggleSlider(bool visible) {
     _isSliderVisible = visible;
+  }
+
+  /// Flip app bar / bottom bar visibility.
+  void toggleReadingChrome() {
+    _isSliderVisible = !_isSliderVisible;
   }
 
   /// Update current search index
@@ -730,7 +782,7 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
   @override
   Future<void> close() {
     _iosSliderDebounceTimer?.cancel();
-    _scrollDebounceTimer?.cancel();
+    _bookmarkCheckTimer?.cancel();
     _historySaveTimer?.cancel();
     // Save history one final time before closing
     saveCurrentHistory();
@@ -916,9 +968,7 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
 
         if (_assetPath != null) {
           final String bookPath = _assetPath!.replaceFirst('assets/epub/', '');
-          Future.delayed(const Duration(milliseconds: 500), () {
-            checkBookmark(bookPath, _currentPage.toString());
-          });
+          _scheduleBookmarkCheck(bookPath);
         }
         break;
       }
@@ -934,9 +984,7 @@ class EpubViewerCubit extends Cubit<EpubViewerState> {
 
         if (_assetPath != null) {
           final String bookPath = _assetPath!.replaceFirst('assets/epub/', '');
-          Future.delayed(const Duration(milliseconds: 500), () {
-            checkBookmark(bookPath, _currentPage.toString());
-          });
+          _scheduleBookmarkCheck(bookPath);
         }
         break;
       }
